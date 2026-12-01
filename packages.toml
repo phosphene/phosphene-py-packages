@@ -1,0 +1,65 @@
+# Phosphene Ecosystem Public Python Package Manifest
+# Single source of truth for released package versions, descriptions, and upstream sources.
+
+[packages.phosphene-core]
+version = "0.1.0"
+description = "Shared foundation models & axiomatic base classes (InvariantStatic, MutableDynamic)"
+upstream_repo = "phosphene/woodchipper"
+upstream_path = "lib/python/core"
+visibility = "public"
+
+[packages.phosphene-mdrag]
+version = "0.1.0"
+description = "Extensible Scientific Markdown Orchestration engine (block rules, morphisms, discovery)"
+upstream_repo = "phosphene/woodchipper"
+upstream_path = "lib/python/mdrag"
+visibility = "public"
+
+[packages.phosphene-frontmatters]
+version = "0.1.0"
+description = "Graduated discovery registry & contract management for platform markdown assets"
+upstream_repo = "phosphene/woodchipper"
+upstream_path = "lib/python/frontmatters"
+visibility = "public"
+
+[packages.phosphene-spatiograph]
+version = "0.1.0"
+description = "Categorical graph semantics, geospatial lattices, and topological coordinate spaces"
+upstream_repo = "phosphene/woodchipper"
+upstream_path = "lib/python/spatiograph"
+visibility = "public"
+
+[packages.phosphene-myths]
+version = "0.1.0"
+description = "Comparative mythology graph schemas, motif indices & structural lineage primitives"
+upstream_repo = "phosphene/woodchipper"
+upstream_path = "lib/python/myths"
+visibility = "public"
+
+[packages.phosphene-imi-wordpress]
+version = "1.0.0"
+description = "WordPress publishing & syndicate transport adapters for Independent Media Institute"
+upstream_repo = "phosphene/woodchipper"
+upstream_path = "lib/python/imi"
+visibility = "public"
+
+[packages.phosphene-refverify]
+version = "0.2.0"
+description = "Scholarly citation verification, relational SQLite ledger, and verbatim quote QC"
+upstream_repo = "phosphene/refverify"
+upstream_path = "."
+visibility = "public"
+
+[packages.phosphene-holonomy]
+version = "0.1.0"
+description = "Differential-geometric state preservation, non-abelian hysteresis & macroevolutionary diversification"
+upstream_repo = "phosphene/woodchipper"
+upstream_path = "lib/python/holonomy"
+visibility = "public"
+
+[packages.phosphene-stanza]
+version = "0.1.0"
+description = "Sovereign semiotic and epistemic workbench for structured markdown, living registries, and close reading"
+upstream_repo = "phosphene/stanza"
+upstream_path = "lib/python"
+visibility = "public"

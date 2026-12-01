@@ -33,6 +33,39 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Manifest and Workspace Drift Check
+        run: |
+          python3 -c "
+          import tomllib, os, sys
+
+          with open('pyproject.toml', 'rb') as f:
+              root_data = tomllib.load(f)
+          ws_sources = root_data.get('tool', {}).get('uv', {}).get('sources', {})
+
+          pkg_dirs = [d for d in os.listdir('packages') if os.path.isdir(os.path.join('packages', d))]
+          errors = []
+
+          for d in pkg_dirs:
+              pyproj_p = os.path.join('packages', d, 'pyproject.toml')
+              if not os.path.exists(pyproj_p):
+                  errors.append(f'Missing pyproject.toml in packages/{d}')
+                  continue
+              with open(pyproj_p, 'rb') as pf:
+                  pkg_data = tomllib.load(pf)
+              pkg_name = pkg_data.get('project', {}).get('name')
+              if not pkg_name:
+                  errors.append(f'No project.name in packages/{d}/pyproject.toml')
+              elif pkg_name not in ws_sources:
+                  errors.append(f'{pkg_name} (packages/{d}) missing from [tool.uv.sources] in root pyproject.toml')
+
+          if errors:
+              print('❌ Workspace Drift Check Failed:')
+              for e in errors:
+                  print(f'  - {e}')
+              sys.exit(1)
+          print(f'✅ Workspace Drift Check Passed: All {len(pkg_dirs)} packages registered in root pyproject.toml')
+          "
+
       - name: Build all package distributions
         run: |
           mkdir -p dist
@@ -54,6 +87,9 @@ jobs:
           python -c "import phosphene.frontmatters; print('phosphene.frontmatters loaded successfully')"
           python -c "import phosphene.refverify; print('phosphene.refverify loaded successfully')"
           python -c "import phosphene.holonomy; print('phosphene.holonomy loaded successfully')"
+          python -c "import phosphene.stanza; print('phosphene.stanza loaded successfully')"
+          python -c "import phosphene.spatiograph; print('phosphene.spatiograph loaded successfully')"
+          python -c "import phosphene.myths; print('phosphene.myths loaded successfully')"
 
       - name: Upload Build Artifacts
         uses: actions/upload-artifact@v4
