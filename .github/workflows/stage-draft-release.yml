@@ -1,0 +1,90 @@
+name: Stage Draft Release on Main Divergence
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'packages/**'
+      - 'packages.toml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  stage-draft:
+    name: Check Main Divergence & Stage Draft Release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository with full git tags history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Compare latest tag against HEAD
+        id: diff-check
+        run: |
+          LATEST_TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "")
+          echo "Latest tag on repo: '$LATEST_TAG'"
+          echo "latest_tag=$LATEST_TAG" >> $GITHUB_OUTPUT
+
+          if [ -z "$LATEST_TAG" ]; then
+            echo "No tags found on repository. Divergence detected."
+            echo "diverged=true" >> $GITHUB_OUTPUT
+            echo "diff_commits=all" >> $GITHUB_OUTPUT
+          else
+            DIFF_COUNT=$(git rev-list "${LATEST_TAG}..HEAD" --count)
+            echo "Commits since $LATEST_TAG: $DIFF_COUNT"
+            if [ "$DIFF_COUNT" -gt 0 ]; then
+              echo "diverged=true" >> $GITHUB_OUTPUT
+              echo "diff_count=$DIFF_COUNT" >> $GITHUB_OUTPUT
+            else
+              echo "diverged=false" >> $GITHUB_OUTPUT
+            fi
+          fi
+
+      - name: Compute suggested next SemVer tag and Release Notes
+        if: steps.diff-check.outputs.diverged == 'true'
+        id: release-meta
+        run: |
+          python3 -c "
+          import os, subprocess, re
+
+          latest_tag = '${{ steps.diff-check.outputs.latest_tag }}'
+          if not latest_tag or not re.match(r'^v?\d+\.\d+\.\d+', latest_tag):
+              next_tag = 'v1.2.0'
+          else:
+              clean = latest_tag.lstrip('v')
+              parts = [int(p) for p in clean.split('.')]
+              parts[1] += 1
+              parts[2] = 0
+              next_tag = f'v{parts[0]}.{parts[1]}.{parts[2]}'
+
+          print(f'Suggested next tag: {next_tag}')
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as f:
+              f.write(f'next_tag={next_tag}\n')
+
+          # Generate changelog of package commits since latest tag
+          rev_range = f'{latest_tag}..HEAD' if latest_tag else 'HEAD'
+          cmd = ['git', 'log', rev_range, '--pretty=format:- %s (%h)', 'packages/', 'packages.toml']
+          out = subprocess.check_output(cmd, text=True).strip()
+          if not out:
+              out = '- Minor package sync and manifest alignment.'
+
+          notes = f'### Staged Package Updates Since {latest_tag or \"initial commit\"}\n\n' + out
+          notes += '\n\n---\n*Note: This is an automatically staged draft release. Publishing this release creates the tag and triggers the wheel build workflow.*'
+
+          with open('staged_release_notes.md', 'w') as f:
+              f.write(notes)
+          "
+
+      - name: Create or Update Draft GitHub Release
+        if: steps.diff-check.outputs.diverged == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.release-meta.outputs.next_tag }}
+          name: "Release ${{ steps.release-meta.outputs.next_tag }} (Draft)"
+          body_path: staged_release_notes.md
+          draft: true
+          prerelease: false
