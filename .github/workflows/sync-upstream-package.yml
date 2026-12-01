@@ -1,0 +1,189 @@
+name: Sync Upstream Package
+
+on:
+  repository_dispatch:
+    types:
+      - package-updated
+  workflow_dispatch:
+    inputs:
+      package:
+        description: 'Package name (e.g. phosphene-stanza, phosphene-refverify)'
+        required: true
+        type: string
+      repo:
+        description: 'Upstream repository (e.g. phosphene/stanza, phosphene/refverify)'
+        required: true
+        type: string
+      ref:
+        description: 'Git ref/tag (e.g. v0.1.0, v0.2.0, main)'
+        required: true
+        type: string
+      source_path:
+        description: 'Relative source path within upstream repo (e.g. lib/python or .)'
+        required: true
+        type: string
+        default: '.'
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  sync:
+    name: Sync Upstream Package & Open PR
+    runs-on: ubuntu-latest
+    steps:
+      - name: Resolve payload parameters
+        id: params
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "package=${{ inputs.package }}" >> $GITHUB_OUTPUT
+            echo "repo=${{ inputs.repo }}" >> $GITHUB_OUTPUT
+            echo "ref=${{ inputs.ref }}" >> $GITHUB_OUTPUT
+            echo "source_path=${{ inputs.source_path }}" >> $GITHUB_OUTPUT
+          else
+            echo "package=${{ github.event.client_payload.package }}" >> $GITHUB_OUTPUT
+            echo "repo=${{ github.event.client_payload.repo }}" >> $GITHUB_OUTPUT
+            echo "ref=${{ github.event.client_payload.ref }}" >> $GITHUB_OUTPUT
+            echo "source_path=${{ github.event.client_payload.source_path }}" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Generate App Token for Commits & PRs
+        id: app-token
+        uses: actions/create-github-app-token@v1
+        with:
+          app-id: ${{ secrets.PHOSPHENE_APP_ID }}
+          private-key: ${{ secrets.PHOSPHENE_APP_PRIVATE_KEY }}
+          owner: phosphene
+
+      - name: Checkout phosphene-py-packages
+        uses: actions/checkout@v4
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          ref: main
+
+      - name: Checkout upstream source repository
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ steps.params.outputs.repo }}
+          ref: ${{ steps.params.outputs.ref }}
+          token: ${{ steps.app-token.outputs.token }}
+          path: .upstream-staging
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v3
+        with:
+          version: "latest"
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Sync source directory into packages/
+        run: |
+          PKG="${{ steps.params.outputs.package }}"
+          SRC_PATH=".upstream-staging/${{ steps.params.outputs.source_path }}"
+          TARGET_DIR="packages/${PKG}"
+
+          mkdir -p "$TARGET_DIR"
+          echo "Syncing from $SRC_PATH into $TARGET_DIR..."
+          rsync -av --delete \
+            --exclude '.git' \
+            --exclude '.venv' \
+            --exclude '__pycache__' \
+            --exclude '*.pyc' \
+            --exclude '.pytest_cache' \
+            --exclude '.ruff_cache' \
+            --exclude 'dist' \
+            --exclude 'build' \
+            --exclude '*.egg-info' \
+            --exclude 'uv.lock' \
+            "${SRC_PATH}/" "${TARGET_DIR}/"
+
+      - name: Update version in packages.toml
+        run: |
+          python3 -c "
+          import tomllib, os, re
+
+          pkg = '${{ steps.params.outputs.package }}'
+          pyproj_path = os.path.join('packages', pkg, 'pyproject.toml')
+          with open(pyproj_path, 'rb') as f:
+              data = tomllib.load(f)
+          new_ver = data['project']['version']
+          print(f'Synced package {pkg} version is {new_ver}')
+
+          manifest_path = 'packages.toml'
+          with open(manifest_path, 'r', encoding='utf-8') as f:
+              content = f.read()
+
+          # Replace version in table [packages.<pkg>]
+          pattern = rf'(\[packages\.{re.escape(pkg)}\]\s*\n(?:[^\n]*\n)*?version\s*=\s*\")[^\"]+(\")'
+          updated, count = re.subn(pattern, rf'\g<1>{new_ver}\g<2>', content)
+          if count == 0:
+              print(f'Warning: Could not update version for {pkg} in packages.toml')
+          else:
+              with open(manifest_path, 'w', encoding='utf-8') as f:
+                  f.write(updated)
+              print(f'Successfully updated packages.toml for {pkg} to {new_ver}')
+          "
+
+      - name: Run Workspace Drift Check
+        run: |
+          python3 -c "
+          import tomllib, os, sys
+
+          with open('pyproject.toml', 'rb') as f:
+              root_data = tomllib.load(f)
+          ws_sources = root_data.get('tool', {}).get('uv', {}).get('sources', {})
+
+          pkg_dirs = [d for d in os.listdir('packages') if os.path.isdir(os.path.join('packages', d))]
+          errors = []
+
+          for d in pkg_dirs:
+              pyproj_p = os.path.join('packages', d, 'pyproject.toml')
+              if not os.path.exists(pyproj_p):
+                  errors.append(f'Missing pyproject.toml in packages/{d}')
+                  continue
+              with open(pyproj_p, 'rb') as pf:
+                  pkg_data = tomllib.load(pf)
+              pkg_name = pkg_data.get('project', {}).get('name')
+              if not pkg_name:
+                  errors.append(f'No project.name in packages/{d}/pyproject.toml')
+              elif pkg_name not in ws_sources:
+                  errors.append(f'{pkg_name} (packages/{d}) missing from [tool.uv.sources] in root pyproject.toml')
+
+          if errors:
+              print('❌ Workspace Drift Check Failed:')
+              for e in errors:
+                  print(f'  - {e}')
+              sys.exit(1)
+          print('✅ Workspace Drift Check Passed')
+          "
+
+      - name: Clean up temporary staging path
+        run: rm -rf .upstream-staging
+
+      - name: Create or Update Pull Request
+        uses: peter-evans/create-pull-request@v6
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          commit-message: "chore(sync): sync ${{ steps.params.outputs.package }} from ${{ steps.params.outputs.repo }}@${{ steps.params.outputs.ref }}"
+          branch: "sync/${{ steps.params.outputs.package }}-${{ steps.params.outputs.ref }}"
+          title: "chore(sync): sync ${{ steps.params.outputs.package }} from ${{ steps.params.outputs.repo }}@${{ steps.params.outputs.ref }}"
+          body: |
+            ## Automated Upstream Package Sync
+
+            Triggered by upstream tag `${{ steps.params.outputs.ref }}` in `${{ steps.params.outputs.repo }}`.
+
+            - **Package:** `${{ steps.params.outputs.package }}`
+            - **Upstream Repository:** `${{ steps.params.outputs.repo }}`
+            - **Ref / Tag:** `${{ steps.params.outputs.ref }}`
+            - **Source Path:** `${{ steps.params.outputs.source_path }}`
+
+            This PR was automatically staged and validated by `.github/workflows/sync-upstream-package.yml`.
+            Merging this PR will update `main` and stage a Draft Release for the next version tag.
+          base: main
+          labels: |
+            automated-sync
+            package-update
