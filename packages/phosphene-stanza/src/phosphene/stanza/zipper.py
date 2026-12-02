@@ -2,7 +2,8 @@
 
 Provides a pure functional cursor over hierarchical Markdown ASTs and document structures:
 - Wraps immutable navigation (down, up, left, right).
-- Locates target nodes by Hickey namespaced coordinate (:statement/id, :close-read/id, etc.).
+- Locates target nodes by Hickey namespaced coordinate (:statement/id, :close-read/id, etc.)
+  or by arbitrary unary predicate.
 - Modifies or replaces target subtrees in isolation.
 - Reconstructs the complete root AST immutably (monotonic enhancement).
 - Operates strictly under the Open-World Assumption (OWA): non-matching nodes
@@ -187,17 +188,77 @@ def extract_node_coordinate(node: Any) -> str | None:
     return None
 
 
+def find_node_zipper(
+    loc_or_root: TreeZipper | Any,
+    pred: Callable[[Any], bool],
+) -> TreeZipper | None:
+    """Depth-first preorder search using zipper: returns a cursor focused on the first
+
+    node satisfying pred(node), or None if not found.
+    Accepts either an active TreeZipper or a root AST node.
+    """
+    z: TreeZipper | None = (
+        loc_or_root if isinstance(loc_or_root, TreeZipper) else TreeZipper.from_root(loc_or_root)
+    )
+    while z is not None:
+        if pred(z.node):
+            return z
+        z = z.next()
+    return None
+
+
+def query_all_nodes(
+    loc_or_root: TreeZipper | Any,
+    pred: Callable[[Any], bool],
+) -> list[Any]:
+    """Walks the zipper depth-first preorder and accumulates all nodes satisfying pred."""
+    z: TreeZipper | None = (
+        loc_or_root if isinstance(loc_or_root, TreeZipper) else TreeZipper.from_root(loc_or_root)
+    )
+    acc: list[Any] = []
+    while z is not None:
+        if pred(z.node):
+            acc.append(z.node)
+        z = z.next()
+    return acc
+
+
+def update_node(
+    root: Any,
+    pred: Callable[[Any], bool],
+    fn: Callable[[Any], Any],
+) -> Any:
+    """Surgically updates the first node matching pred using fn(node) and unzips back to root.
+
+    Preserves 100% of surrounding AST hierarchy, siblings, and unmodeled metadata.
+    If pred matches nothing, returns root unmodified (OWA safe).
+    """
+    z = find_node_zipper(root, pred)
+    if z is None:
+        return root
+    return z.edit(fn).root()
+
+
+def replace_node(
+    root: Any,
+    pred: Callable[[Any], bool],
+    new_node: Any,
+) -> Any:
+    """Surgically replaces the first node matching pred with new_node and unzips back to root.
+
+    If pred matches nothing, returns root unmodified.
+    """
+    z = find_node_zipper(root, pred)
+    if z is None:
+        return root
+    return z.replace(new_node).root()
+
+
 def find_coordinate_zipper(
     root: Any, target_coordinate: str
 ) -> TreeZipper | None:
     """Traverses the AST using a zipper and returns a cursor focused on target_coordinate."""
-    z: TreeZipper | None = TreeZipper.from_root(root)
-    while z is not None:
-        coord = extract_node_coordinate(z.node)
-        if coord == target_coordinate:
-            return z
-        z = z.next()
-    return None
+    return find_node_zipper(root, lambda n: extract_node_coordinate(n) == target_coordinate)
 
 
 def replace_ast_subtree(
@@ -207,17 +268,15 @@ def replace_ast_subtree(
 
     and returns the fully reconstructed root AST. Preserves 100% of the surrounding tree.
     """
-    z = find_coordinate_zipper(root, target_coordinate)
-    if z is None:
-        return root
-    return z.replace(new_node).root()
+    return replace_node(
+        root, lambda n: extract_node_coordinate(n) == target_coordinate, new_node
+    )
 
 
 def update_ast_subtree(
     root: Any, target_coordinate: str, fn: Callable[[Any], Any]
 ) -> Any:
     """Pure functional transformation: finds target_coordinate, updates it via fn, and returns root."""
-    z = find_coordinate_zipper(root, target_coordinate)
-    if z is None:
-        return root
-    return z.edit(fn).root()
+    return update_node(
+        root, lambda n: extract_node_coordinate(n) == target_coordinate, fn
+    )

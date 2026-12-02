@@ -58,7 +58,7 @@ upstream_path = "lib/python/holonomy"
 visibility = "public"
 
 [packages.phosphene-stanza]
-version = "0.1.0"
+version = "0.2.0"
 description = "Sovereign semiotic and epistemic workbench for structured markdown, living registries, and close reading"
 upstream_repo = "phosphene/stanza"
 upstream_path = "lib/python"

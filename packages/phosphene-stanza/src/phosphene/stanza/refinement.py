@@ -1,30 +1,30 @@
 """Refinement, counterexample generation, and surgical patching for phosphene.stanza.
 
-Enables targeted coordinate replacement and post-hoc refinement without gating or discarding model outputs.
+Enables targeted coordinate and section replacement and post-hoc refinement without gating or discarding model outputs.
 
 HYBRID OWA REFINEMENT ARCHITECTURE:
 - OWA by default: all initial model outputs are ingested unconditionally as valid empirical material.
 - Post-hoc analysis evaluates outputs against structural/semantic recipes without blocking execution.
 - When recipes identify opportunities for refinement (e.g. expanding an elided quote, grounding an antecedent),
   the system generates targeted modification queries (counterexamples / repair directives).
-- Subagent or subsequent turns execute surgical modifications on specific target coordinates via tree zipper
-  mutation (`patch_coordinate_subtree`) and round-trip re-projection (`unform_document`),
-  preserving full reasoning quality on the first pass and confining retry loops strictly to isolated coordinate patches.
+- Subagent or subsequent turns execute surgical modifications on specific target coordinates or structural sections
+  via tree zipper mutation (`patch_coordinate_subtree`, `patch_section_subtree`) and round-trip lenses (`apply_refinement_patch`, `apply_section_patch`).
 """
 
 from __future__ import annotations
 
 import re
-from typing import Any, Callable
+from dataclasses import dataclass
+from typing import Any, Callable, Pattern
 
 from pydantic import Field
 
 from phosphene.stanza.close_read import CoordinateIndex
 from phosphene.stanza.core import InvariantStatic
-from phosphene.stanza.predicates import DocumentAuditReport, Observation
 from phosphene.stanza.grammar import parse_document
 from phosphene.stanza.lens import unform_document
-from phosphene.stanza.zipper import update_ast_subtree
+from phosphene.stanza.predicates import DocumentAuditReport, Observation
+from phosphene.stanza.zipper import TreeZipper, find_node_zipper, update_ast_subtree, update_node
 
 
 class ModificationQuery(InvariantStatic):
@@ -168,6 +168,119 @@ def apply_refinement_patch(
     """
     ast = parse_document(doc_or_text) if isinstance(doc_or_text, str) else doc_or_text
     patched_ast = patch_coordinate_subtree(ast, target_coordinate, updater_fn)
+    return {
+        "ast": patched_ast,
+        "text": unform_document(patched_ast),
+    }
+
+
+# ============================================================================
+# SECTION-LEVEL NANOPASS REWRITING (DELTA III)
+# ============================================================================
+
+
+@dataclass(frozen=True)
+class SectionSpec:
+    """Structural selector identifying a Markdown heading section.
+
+    Matches by heading level (depth), title string/regex, and/or arbitrary node predicate.
+    """
+
+    level: int | None = None
+    title: str | Pattern[str] | None = None
+    predicate: Callable[[dict[str, Any]], bool] | None = None
+
+    def matches(self, node: Any) -> bool:
+        if not isinstance(node, dict):
+            return False
+        heading = node.get("ast.node/heading")
+        if heading is None:
+            return False
+
+        if self.level is not None:
+            node_level = node.get("ast.node/level")
+            if node_level != self.level:
+                return False
+
+        if self.title is not None:
+            if isinstance(self.title, Pattern):
+                if not self.title.search(heading):
+                    return False
+            elif isinstance(self.title, str):
+                if self.title != heading and self.title not in heading:
+                    return False
+
+        if self.predicate is not None:
+            if not self.predicate(node):
+                return False
+
+        return True
+
+
+def find_section_zipper(
+    loc_or_root: TreeZipper | Any,
+    spec: SectionSpec | str,
+) -> TreeZipper | None:
+    """Traverses AST pre-order and focuses on the first heading section matching SectionSpec.
+
+    If spec is a string, it is coerced to SectionSpec(title=spec).
+    """
+    effective_spec = SectionSpec(title=spec) if isinstance(spec, str) else spec
+    return find_node_zipper(loc_or_root, effective_spec.matches)
+
+
+def update_section_body(
+    section_node: dict[str, Any],
+    new_body_text: str,
+) -> dict[str, Any]:
+    """Preserves the section heading and replaces the section's body text (quotes, paragraphs, etc.).
+
+    Reconstructs the prefix while retaining any attached formal logic blocks or metadata tags.
+    """
+    d = dict(section_node)
+    heading_title = d.get("ast.node/heading", "")
+    level = d.get("ast.node/level", 2)
+    hashes = "#" * level
+    heading_line = f"{hashes} {heading_title}"
+
+    cleaned_body = new_body_text.strip()
+    new_prefix = f"{heading_line}\n\n{cleaned_body}\n\n"
+
+    d["stanza/prefix-raw"] = new_prefix
+    edn_raw = d.get("logic/edn-raw", "")
+    if edn_raw:
+        fence_info = d.get("stanza/fence-info", "clojure:logic/statement")
+        d["stanza/raw-snippet"] = f"{new_prefix}```{fence_info}\n{edn_raw.strip()}\n```\n\n"
+    else:
+        d["stanza/raw-snippet"] = new_prefix
+
+    return d
+
+
+def patch_section_subtree(
+    ast_doc: dict[str, Any],
+    spec: SectionSpec | str,
+    updater_fn: Callable[[dict[str, Any]], dict[str, Any]],
+) -> dict[str, Any]:
+    """Surgically updates a target section node in an AST using the tree zipper."""
+    effective_spec = SectionSpec(title=spec) if isinstance(spec, str) else spec
+    return update_node(ast_doc, effective_spec.matches, updater_fn)
+
+
+def apply_section_patch(
+    doc_or_text: str | dict[str, Any],
+    spec: SectionSpec | str,
+    updater_fn: Callable[[dict[str, Any]], dict[str, Any]],
+) -> dict[str, Any]:
+    """End-to-end section refinement pass:
+
+    1. Parses Markdown string to conformed AST (or takes AST directly).
+    2. Surgically patches the target section subtree via zipper cursor.
+    3. Serializes back to Markdown via bidirectional lens (unform_document).
+    Returns dict: {'ast': patched_ast, 'text': patched_markdown_text}
+    """
+    ast = parse_document(doc_or_text) if isinstance(doc_or_text, str) else doc_or_text
+    patched_ast = patch_section_subtree(ast, spec, updater_fn)
     return {
         "ast": patched_ast,
         "text": unform_document(patched_ast),
