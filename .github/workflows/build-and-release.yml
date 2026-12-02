@@ -105,3 +105,28 @@ jobs:
           draft: false
           prerelease: false
           generate_release_notes: true
+
+      - name: Generate GitHub App Token for Woodchipper Dispatch
+        if: startsWith(github.ref, 'refs/tags/')
+        id: dispatch-token
+        uses: actions/create-github-app-token@v1
+        with:
+          app-id: ${{ secrets.PHOSPHENE_APP_ID }}
+          private-key: ${{ secrets.PHOSPHENE_APP_PRIVATE_KEY }}
+          owner: phosphene
+
+      - name: Dispatch Tooling Sync to Woodchipper
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          curl -s -X POST \
+            -H "Authorization: Bearer ${{ steps.dispatch-token.outputs.token }}" \
+            -H "Accept: application/vnd.github+json" \
+            https://api.github.com/repos/phosphene/woodchipper/dispatches \
+            -d '{
+              "event_type": "package-release-published",
+              "client_payload": {
+                "release_tag": "${{ github.ref_name }}",
+                "repo": "${{ github.repository }}"
+              }
+            }'
+          echo "Dispatched package-release-published event (${{ github.ref_name }}) to phosphene/woodchipper"
