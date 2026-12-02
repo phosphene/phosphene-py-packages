@@ -2020,4 +2020,209 @@ def core_registry() -> BlockSchemaRegistry:
         )
     )
 
+    # -----------------------------------------------------------------------
+    # Topic 99130: Logic & Epistemic Reasoning Schemas
+    # -----------------------------------------------------------------------
+
+    reg.register(
+        BlockSchema(
+            type="logic/statement",
+            posture="F",
+            attrs={
+                "id": AttrSpec(
+                    type_name="str",
+                    required=True,
+                    description="Hickey namespaced coordinate keyword (e.g. :stmt.bio/atp-ceiling).",
+                ),
+                "kind": AttrSpec(
+                    type_name="str",
+                    required=True,
+                    description="Sovereign statement kind.",
+                    constraints={
+                        "enum": [
+                            ":epistemic/observation",
+                            ":epistemic/generalization",
+                            ":epistemic/deductive-apparatus",
+                        ]
+                    },
+                ),
+                "prose": AttrSpec(
+                    type_name="str",
+                    required=True,
+                    description="Canonical natural language formulation of the statement.",
+                    constraints={"non_empty": True},
+                ),
+                "antecedents": AttrSpec(
+                    type_name="list[str]",
+                    required=False,
+                    description="Antecedent statement coordinates required by this statement.",
+                ),
+                "consequent": AttrSpec(
+                    type_name="str",
+                    required=False,
+                    description="Consequent coordinate or claim entailed by this statement.",
+                ),
+                "boundary_conditions": AttrSpec(
+                    type_name="dict",
+                    required=False,
+                    description="Explicit physical or mathematical domain boundaries.",
+                ),
+                "grounding_citations": AttrSpec(
+                    type_name="list[str]",
+                    required=False,
+                    description="Supporting empirical observations or citations.",
+                ),
+                "refinements": AttrSpec(
+                    type_name="list[dict]",
+                    required=False,
+                    description="Ordered history of audit and hardening refinement passes.",
+                ),
+            },
+            description="Formal block schema for an atomic reasoned statement unit.",
+            example={
+                "id": ":stmt.bio/atp-ceiling",
+                "kind": ":epistemic/generalization",
+                "prose": "Outer-membrane electron transport imposes an energetic ceiling.",
+                "antecedents": [":obs.bio/respiratory-membrane-area"],
+                "consequent": ":barrier/complex-morphology",
+            },
+            registered_by="edphos+flow",
+            registered_at="2026-11-15",
+        )
+    )
+
+    reg.register(
+        BlockSchema(
+            type="logic/sexp",
+            posture="F",
+            attrs={
+                "id": AttrSpec(
+                    type_name="str",
+                    required=True,
+                    description="Hickey namespaced coordinate keyword.",
+                ),
+                "expression": AttrSpec(
+                    type_name="str",
+                    required=True,
+                    description="Raw Clojure S-expression string.",
+                    constraints={"non_empty": True},
+                ),
+                "eval_target": AttrSpec(
+                    type_name="str",
+                    required=False,
+                    description="Target evaluation or spec namespace.",
+                ),
+            },
+            description="Formal block schema for an executable/homoiconic S-expression block.",
+            example={
+                "id": ":sexp.bio/manifold-reduction",
+                "expression": "(deftheorem reduction [:given obs] [:derives gen])",
+                "eval_target": "phosphene.seme.statement",
+            },
+            registered_by="edphos+flow",
+            registered_at="2026-11-15",
+        )
+    )
+
+    reg.register(
+        BlockSchema(
+            type="public-science/chiasm",
+            posture="F",
+            attrs={
+                "id": AttrSpec(
+                    type_name="str",
+                    required=True,
+                    description="Hickey namespaced coordinate keyword.",
+                ),
+                "slow_mode_invariant": AttrSpec(
+                    type_name="str",
+                    required=True,
+                    description="Slow-mode constraint or thermodynamic dissipation.",
+                    constraints={"non_empty": True},
+                ),
+                "fast_mode_explorer": AttrSpec(
+                    type_name="str",
+                    required=True,
+                    description="Fast-mode exploratory degree of freedom.",
+                    constraints={"non_empty": True},
+                ),
+                "coupling_scale": AttrSpec(
+                    type_name="str",
+                    required=True,
+                    description="Scale or bridge across which coupling occurs.",
+                    constraints={"non_empty": True},
+                ),
+                "synthesis_prose": AttrSpec(
+                    type_name="str",
+                    required=True,
+                    description="Natural language synthesis articulating bilateral balance.",
+                    constraints={"non_empty": True},
+                ),
+            },
+            description="Formal block schema for bilateral balance chiasm pairing invariant with explorer.",
+            example={
+                "id": ":chiasm.kaneko/noise-and-evolvability",
+                "slow_mode_invariant": "Transverse Jacobian contraction buffers biochemical noise.",
+                "fast_mode_explorer": "Dominant slow mode preserves mutational variance.",
+                "coupling_scale": "Intracellular kinetics to macroscopic phenotype",
+                "synthesis_prose": "Transverse buffering enables directed evolvability.",
+            },
+            registered_by="edphos+flow",
+            registered_at="2026-11-15",
+        )
+    )
+
+    reg.register(
+        BlockSchema(
+            type="public-science/model-standup",
+            posture="F",
+            attrs={
+                "id": AttrSpec(
+                    type_name="str",
+                    required=True,
+                    description="Hickey namespaced coordinate keyword.",
+                ),
+                "domain": AttrSpec(
+                    type_name="str",
+                    required=True,
+                    description="Hickey domain coordinate keyword (e.g. :domain/catalytic-networks).",
+                ),
+                "state_space": AttrSpec(
+                    type_name="str",
+                    required=True,
+                    description="State space coordinates / vector definition.",
+                    constraints={"non_empty": True},
+                ),
+                "governing_equation": AttrSpec(
+                    type_name="str",
+                    required=True,
+                    description="Governing differential/difference equation.",
+                    constraints={"non_empty": True},
+                ),
+                "boundary_conditions": AttrSpec(
+                    type_name="str",
+                    required=True,
+                    description="Explicit physical boundary limits and assumptions.",
+                    constraints={"non_empty": True},
+                ),
+                "precursors": AttrSpec(
+                    type_name="list[str]",
+                    required=False,
+                    description="Historical precursors respected in native terms.",
+                ),
+            },
+            description="Formal block schema for definitory stand-up first of mathematical models.",
+            example={
+                "id": ":model.kaneko/catalytic-reduction",
+                "domain": ":domain/catalytic-networks",
+                "state_space": "Continuous chemical concentrations x_i in R^D",
+                "governing_equation": "dx_i/dt = sum v_ijk x_j x_k - mu * x_i",
+                "boundary_conditions": "Well-mixed reaction chamber with constant external resource flux",
+                "precursors": ["Kunihiko Kaneko (2024)"],
+            },
+            registered_by="edphos+flow",
+            registered_at="2026-11-15",
+        )
+    )
+
     return reg
