@@ -1,6 +1,6 @@
 [project]
 name = "phosphene-mdrag"
-version = "0.1.0"
+version = "0.2.0"
 description = "Extensible Scientific Markdown Orchestration (phosphene namespace)"
 readme = "README.md"
 license = "MIT"
